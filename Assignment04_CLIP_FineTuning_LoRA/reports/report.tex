@@ -1,0 +1,207 @@
+\documentclass[11pt,a4paper]{article}
+
+% ------------------------------------------------------------------ packages
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage[a4paper,top=2cm,bottom=2cm,left=2.2cm,right=2.2cm,headheight=14pt]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{float}
+\usepackage{needspace}
+\usepackage[colorlinks=true,linkcolor=accent,urlcolor=accent,citecolor=accent]{hyperref}
+
+% ------------------------------------------------------------------ colours
+\definecolor{accent}{HTML}{1F4E79}
+\definecolor{fullc}{HTML}{1F4E79}
+\definecolor{lorac}{HTML}{D9731A}
+\definecolor{basec}{HTML}{8A8F98}
+\definecolor{soft}{HTML}{EEF3F8}
+\definecolor{rowgray}{HTML}{F5F7FA}
+
+% ------------------------------------------------------------------ layout
+\titleformat{\section}{\needspace{3\baselineskip}\sffamily\large\bfseries\color{accent}}{\thesection}{0.6em}{}[{\color{accent!25}\vspace{0pt}\titlerule[0.7pt]}]
+\titlespacing*{\section}{0pt}{10pt}{5pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlist{itemsep=1pt,topsep=2pt,leftmargin=1.2em}
+\captionsetup{font=small,labelfont={bf,sf,color=accent},labelsep=period,skip=4pt}
+\setlength{\textfloatsep}{8pt}
+\setlength{\intextsep}{6pt}
+\renewcommand{\arraystretch}{1.15}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\footnotesize\color{basec}Fine-Tuning CLIP on Flickr8k: Full Fine-Tuning vs.\ LoRA}
+\fancyhead[R]{\sffamily\footnotesize\color{basec}Assignment 4}
+\fancyfoot[C]{\sffamily\footnotesize\color{basec}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{basec!40}\leaders\hrule height \headrulewidth\hfill}}
+
+\newcommand{\full}{\textcolor{fullc}{\textbf{Full FT}}}
+\newcommand{\lora}{\textcolor{lorac}{\textbf{LoRA}}}
+\newcommand{\best}[1]{\textbf{#1}}
+
+\begin{document}
+\thispagestyle{empty}
+
+% ------------------------------------------------------------------ title
+\begin{tcolorbox}[enhanced,colback=accent,colframe=accent,arc=0pt,outer arc=0pt,
+  left=12pt,right=12pt,top=10pt,bottom=10pt,coltext=white]
+{\sffamily\footnotesize\bfseries ASSIGNMENT 4 \quad$\cdot$\quad CLIP FINE-TUNING AND LoRA \quad$\cdot$\quad TECHNICAL REPORT}\\[5pt]
+{\sffamily\bfseries\fontsize{16.5}{20}\selectfont Fine-Tuning CLIP on Flickr8k: Full Fine-Tuning vs.\ LoRA}
+\end{tcolorbox}
+
+{\sffamily\small
+\begin{tabularx}{\linewidth}{@{}l X l r@{}}
+\textcolor{basec}{Student:} & Faizan Amir & \textcolor{basec}{Date:} & 29 November 2026\\
+\textcolor{basec}{Roll no.:} & BSCS23212 & \textcolor{basec}{Code:} & \href{https://github.com/faizanamer123/Ann-Labs/tree/main/Assignment04_CLIP_FineTuning_LoRA}{GitHub repository}\\
+\end{tabularx}}
+
+\begin{tcolorbox}[enhanced,colback=soft,colframe=soft,arc=2pt,left=10pt,right=10pt,top=6pt,bottom=6pt]
+{\sffamily\bfseries\color{accent} Abstract.}
+I fine-tune the pretrained CLIP ViT-B/32 model on Flickr8k for image--caption retrieval in two ways: \emph{full fine-tuning} (all 151.3\,M weights trained) and \emph{LoRA} (original weights frozen, only 491,520 adapter weights, 0.32\% of the model, trained in the attention layers of both encoders). Both use the same data, the same hand-written symmetric contrastive loss and the same training budget. On 1,200 held-out test pairs, mean Recall@1 rises from 50.2\% (original CLIP) to 61.5\% (full) and 62.0\% (LoRA). The two methods are equally good within noise, but LoRA needs 308$\times$ fewer trainable weights, 2.0$\times$ less training memory and a 306$\times$ smaller checkpoint.
+\end{tcolorbox}
+
+% ------------------------------------------------------------------ 1
+\section{Background and method}
+
+\begin{minipage}[c]{0.50\linewidth}
+CLIP has an \textbf{image encoder} (a Vision Transformer over $32\times32$ patches) and a \textbf{text encoder} (a Transformer over up to 77 tokens). A projection layer on each side maps both into the same 512-dimensional space. After L2 normalization, the dot product of an image vector and a caption vector is their cosine similarity, and sorting by it ranks captions for an image (or images for a caption).
+\end{minipage}\hfill
+\begin{minipage}[c]{0.47\linewidth}
+\centering
+\begin{tikzpicture}[scale=0.82,transform shape,
+  box/.style={draw=accent,fill=soft,rounded corners=2pt,minimum height=8mm,align=center,font=\sffamily\scriptsize,line width=0.5pt},
+  arr/.style={-{Stealth[length=1.8mm]},line width=0.7pt,accent}]
+  \node[box,minimum width=11mm] (img) at (0,0) {Image};
+  \node[box,minimum width=20mm] (ienc) at (1.95,0) {Image encoder\\[-2pt]ViT-B/32};
+  \node[box,minimum width=11mm] (txt) at (0,-1.3) {Caption};
+  \node[box,minimum width=20mm] (tenc) at (1.95,-1.3) {Text encoder\\[-2pt]Transformer};
+  \draw[arr] (img) -- (ienc); \draw[arr] (txt) -- (tenc);
+  \def\s{0.3}
+  \coordinate (M) at (4.25,-1.4);
+  \foreach \i in {0,...,4}{\foreach \j in {0,...,4}{
+     \ifnum\i=\j \fill[lorac!80] ($(M)+(\j*\s,{(4-\i)*\s})$) rectangle ++(\s,\s);
+     \else \fill[soft] ($(M)+(\j*\s,{(4-\i)*\s})$) rectangle ++(\s,\s); \fi
+     \draw[white,line width=0.8pt] ($(M)+(\j*\s,{(4-\i)*\s})$) rectangle ++(\s,\s);}}
+  \draw[accent,line width=0.5pt] (M) rectangle ++(5*\s,5*\s);
+  \draw[arr] (ienc.east) to[out=0,in=160] ($(M)+(-0.08,4*\s)$);
+  \draw[arr] (tenc.east) to[out=0,in=200] ($(M)+(-0.08,\s)$);
+  \node[font=\scriptsize,anchor=north] at ($(M)+(2.5*\s,-0.02)$) {$S_{ij}$, diagonal = correct};
+\end{tikzpicture}
+\end{minipage}
+
+\textbf{Loss.} For a batch of $N$ aligned pairs, $S_{ij}=\hat I_i\cdot\hat T_j/\tau$. The labels are $0,\dots,N-1$ (the diagonal), and the loss averages cross entropy over the rows and over the columns:
+\begin{equation}
+L=\tfrac12\big(L_{i2t}+L_{t2i}\big),\qquad
+L_{i2t}=-\frac1N\sum_i\log\frac{e^{S_{ii}}}{\sum_j e^{S_{ij}}},\quad
+L_{t2i}=-\frac1N\sum_i\log\frac{e^{S_{ii}}}{\sum_j e^{S_{ji}}}.
+\end{equation}
+I wrote this loss by hand (\texttt{F.cross\_entropy} on the matrix and its transpose); CLIP's built-in loss is never used. A check on hand-made vectors confirmed it matches the formula and gives $\approx\log N$ for random vectors and $\approx0$ for perfect pairs.
+
+\textbf{LoRA.} A frozen weight $W_0$ gets a trainable low-rank update, $W=W_0+\frac{\alpha}{r}BA$, where $B$ starts at zero. With $r=8$ on \texttt{q\_proj} and \texttt{v\_proj} of all 12 vision ($d=768$) and 12 text ($d=512$) layers, this gives $12\cdot2\cdot8\cdot(768{+}768)+12\cdot2\cdot8\cdot(512{+}512)=491,520$ trainable weights, exactly the number PEFT reports. I checked that both branches receive adapters and that the original weights are bit-for-bit unchanged after training.
+
+% ------------------------------------------------------------------ 2
+\section{Data and training setup}
+
+\textbf{How I improved the training.} My first run used the template settings (3 epochs, fixed learning rate, $\tau=0.07$). Full fine-tuning started to overfit, LoRA was still improving, and the loss fell by about 85\% while Recall@1 rose only about 8 points. The cause is the temperature: CLIP was pretrained with its own learned $\tau=0.01$, so at 0.07 its scores are too close together and training first spends its effort spreading them apart. In short validation runs, switching to $\tau=0.01$ raised validation Recall@1 by about 1.5 points (full) and 2 points (LoRA). The LoRA learning rate was picked the same way: $10^{-4}$, $2\times10^{-4}$ and $5\times10^{-4}$ were within 1 point of each other at $\tau=0.07$, and $2\times10^{-4}$ at $\tau=0.01$ beat every run at 0.07. All choices were made on the validation set only.
+
+\begin{table}[H]
+\centering\small
+\rowcolors{2}{rowgray}{white}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Item} & \textbf{Setting}\\
+\midrule
+Data & Flickr8k (\texttt{intro/flickr8k}), 8,000 images with 5 captions each; one caption per image chosen at random with seed 42\\
+Splits & image-disjoint 70/15/15: 5,600 train, 1,200 validation, 1,200 test pairs (test used only once, at the end)\\
+Preprocessing & official \texttt{CLIPProcessor}: resize/crop to $224\times224$, CLIP normalization, tokenization with padding and truncation at 77 tokens\\
+Training (both) & AdamW (weight decay 0.01), batch 32, 5 epochs, 10\% warm-up + cosine decay, $\tau=0.01$, same batch order; weights of the best epoch by validation Recall@1 are kept\\
+Learning rate & \full: $10^{-5}$ \quad \lora: $2\times 10^{-4}$ ($r=8$, $\alpha=16$, dropout 0.1)\\
+Evaluation & every test image ranks all 1,200 test captions and vice versa; Recall@K = share of queries with the correct match in the top $K$\\
+\bottomrule
+\end{tabularx}
+\caption{Data and training setup.}
+\end{table}
+
+
+% ------------------------------------------------------------------ 3
+\section{Results}
+
+\begin{table}[H]
+\centering\small
+\rowcolors{2}{rowgray}{white}
+\begin{tabular}{@{}lccc|cc@{}}
+\toprule
+& \multicolumn{3}{c|}{\textbf{Final run}} & \multicolumn{2}{c}{\textbf{First run}}\\
+\textbf{Metric} & \textbf{Original CLIP} & \full & \lora & \full & \lora\\
+\midrule
+Best epoch (val.\ R@1) & -- & 5 & 2 & -- & -- \\
+Training / val.\ loss & -- & 0.029 / 0.170 & 0.109 / 0.146 & -- & -- \\
+Test loss & 0.252 & 0.157 & 0.131 & -- & -- \\
+Image$\rightarrow$text R@1 & 50.42 & 62.17 & \best{62.33} & 57.75 & 59.17 \\
+Image$\rightarrow$text R@5 & 78.58 & 86.25 & \best{86.58} & 83.42 & 84.08 \\
+Text$\rightarrow$image R@1 & 50.08 & 60.83 & \best{61.67} & 58.75 & 59.42 \\
+Text$\rightarrow$image R@5 & 77.58 & 86.00 & \best{86.17} & 84.42 & 84.58 \\
+Mean R@1 & 50.25 & 61.50 & \best{62.00} & 58.25 & 59.30 \\
+Trainable weights & 0 & 151,277,313 & 491,520 & 151,277,313 & 491,520 \\
+Training time (s) & -- & 464 & 359 & 299 & 228 \\
+Training GPU memory (GB) & -- & 3.05 & 1.50 & 3.04 & 1.50 \\
+Checkpoint size (MB) & -- & 580.6 & 5.4 & 580.6 & 5.4 \\
+\bottomrule
+\end{tabular}
+\caption{Test results (1,200 images, 1,200 captions; recall in \%). The best final retrieval value of each row is in bold. The first run used the template settings.}
+\label{tab:results}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/curves.pdf}
+\caption{Left: training (solid) and validation (dashed) loss. Right: validation mean Recall@1; the grey line is the original CLIP and the large markers show the chosen epoch.}
+\label{fig:curves}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/cost.pdf}
+\caption{Cost of the two methods on a Tesla T4: trainable weights (log scale), training time, extra GPU memory during training, checkpoint size (log scale).}
+\label{fig:cost}
+\end{figure}
+
+% ------------------------------------------------------------------ 4
+\section{Discussion}
+\begin{itemize}
+\item \textbf{Fine-tuning clearly helps.} Mean Recall@1 rises by 11.3 points (full) and 11.8 points (LoRA). The model learns the short, literal Flickr8k caption style. For example, for ``The child is hanging upside down with his legs over a pole'' the original model chose ``A boy is hanging upside down from a tire swing'', while both fine-tuned models found the right caption.
+\item \textbf{The training changes mattered.} Compared with the first run, test mean Recall@1 changed by +3.3 points (full) and +2.7 points (LoRA), mostly thanks to using CLIP's own temperature.
+\item \textbf{Full fine-tuning and LoRA are equally good.} They end 0.5 points apart, with LoRA slightly ahead; with 1,200 queries the standard error is about 1.4 points, so this is noise. LoRA learns much faster (60.2\% validation R@1 after one epoch, best epoch 2), while full fine-tuning starts at 53.2\% and climbs to its best in epoch 5. Full fine-tuning also overfits more: its train/validation loss gap is 0.141 vs.\ 0.083 for LoRA, because 151\,M free weights can memorise 5,600 pairs.
+\item \textbf{LoRA is much cheaper.} 308$\times$ fewer trainable weights, 2.0$\times$ less training memory, 23\% less time and a 306$\times$ smaller weight file. Time and memory do not shrink by the same factor as the weights, because the activations still pass forward and backward through the whole frozen network.
+\end{itemize}
+
+\textbf{Limitations.} One run with one seed (differences of about one point are noise); one caption per image instead of five; a small budget (5,600 pairs, 5 epochs, a small hyperparameter search); a fixed rather than learned temperature; no test of forgetting on other datasets; and only one LoRA setup ($r=8$ on \texttt{q\_proj}/\texttt{v\_proj}).
+
+% ------------------------------------------------------------------ 5
+\section{Conclusion}
+Both methods clearly improve CLIP's retrieval on Flickr8k (mean Recall@1 50.2\% $\rightarrow$ 61.5\% full, 62.0\% LoRA), and using CLIP's own temperature was the most useful training change. LoRA matches full fine-tuning while training only 0.32\% of the weights, with half the memory and a 306$\times$ smaller checkpoint, so for adapting CLIP to a small dataset LoRA is the better choice.
+
+{\small\textbf{Reproducibility.} Notebook \texttt{CLIP\_Full\_vs\_LoRA.ipynb} (seed 42; Tesla T4, torch 2.14.1, transformers 5.22.1, peft 0.21.2). Checkpoints: \url{https://drive.google.com/drive/folders/1OM8LCfz5uIlF10VbyjyF1CooORbUmwHg?usp=sharing}.\par}
+
+\vspace{2pt}
+{\footnotesize\textbf{References.}
+[1]~Radford et al., \emph{Learning Transferable Visual Models From Natural Language Supervision}, ICML 2021.
+[2]~Hu et al., \emph{LoRA: Low-Rank Adaptation of Large Language Models}, ICLR 2022.
+[3]~Hodosh, Young, Hockenmaier, \emph{Framing Image Description as a Ranking Task}, JAIR 2013.
+[4]~Hugging Face \emph{Transformers}, \emph{PEFT} and \emph{Datasets}.\par}
+
+\end{document}

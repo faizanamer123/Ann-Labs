@@ -1,0 +1,20 @@
+[
+  {
+    "correct": "The child is hanging upside down with his legs over a pole .",
+    "Original CLIP": "A boy is hanging upside down from a tire swing .",
+    "Full fine-tuning": "The child is hanging upside down with his legs over a pole .",
+    "LoRA": "The child is hanging upside down with his legs over a pole ."
+  },
+  {
+    "correct": "A man throwing an object at a dog who is running away .",
+    "Original CLIP": "A man in a uniform playing with a black dog .",
+    "Full fine-tuning": "A man throwing an object at a dog who is running away .",
+    "LoRA": "A man throwing an object at a dog who is running away ."
+  },
+  {
+    "correct": "three girls tug a rope .",
+    "Original CLIP": "A hiker with two sticks is a standing on a path that is high up on a hill .",
+    "Full fine-tuning": "Young people practice walking on the high wire .",
+    "LoRA": "A hiker with two sticks is a standing on a path that is high up on a hill ."
+  }
+]
